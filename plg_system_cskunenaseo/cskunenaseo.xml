@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="system" method="upgrade">
+    <name>PLG_SYSTEM_CSKUNENASEO</name>
+    <author>Cybersalt</author>
+    <creationDate>2026-12-11</creationDate>
+    <copyright>(C) 2026 Cybersalt. All rights reserved.</copyright>
+    <license>GNU General Public License version 2 or later</license>
+    <authorEmail>support@cybersalt.com</authorEmail>
+    <authorUrl>https://cybersalt.com</authorUrl>
+    <version>1.0.0</version>
+    <description>PLG_SYSTEM_CSKUNENASEO_XML_DESCRIPTION</description>
+    <namespace path="src">Cybersalt\Plugin\System\CsKunenaSeo</namespace>
+    <changelogurl>https://www.cybersalt.com/index.php?option=com_csreleasemanager&amp;task=api.changelogxml&amp;format=raw&amp;element=cskunenaseo</changelogurl>
+
+    <scriptfile>script.php</scriptfile>
+
+    <files>
+        <folder plugin="cskunenaseo">services</folder>
+        <folder>src</folder>
+        <filename>integrity.json</filename>
+    </files>
+
+    <media folder="media" destination="plg_system_cskunenaseo">
+        <filename>logo.svg</filename>
+    </media>
+
+    <languages>
+        <language tag="en-GB">language/en-GB/plg_system_cskunenaseo.ini</language>
+        <language tag="en-GB">language/en-GB/plg_system_cskunenaseo.sys.ini</language>
+    </languages>
+
+    <updateservers>
+        <server type="extension" priority="1" name="CS Kunena SEO Updates">https://www.cybersalt.com/index.php?option=com_csreleasemanager&amp;task=api.updatexml&amp;format=raw&amp;element=cskunenaseo</server>
+    </updateservers>
+
+    <config>
+        <fields name="params" addfieldprefix="Cybersalt\Plugin\System\CsKunenaSeo\Field">
+            <fieldset name="basic" label="PLG_SYSTEM_CSKUNENASEO_FIELDSET_CANONICAL">
+
+                <!-- variant="page-info-logo" renders no row of its own; it puts the
+                     logo beside the plugin name Joomla already prints above this
+                     fieldset, instead of duplicating the title in a second card. -->
+                <field
+                    name="brandheader_basic"
+                    type="brandheader"
+                    variant="page-info-logo"
+                />
+
+                <field
+                    name="integrity"
+                    type="Integrity"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_INTEGRITY_LABEL"
+                    lists="plugins/system/cskunenaseo/integrity.json"
+                    product="PLG_SYSTEM_CSKUNENASEO"
+                />
+
+                <field
+                    name="howitworks"
+                    type="note"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_HOWITWORKS_DESC"
+                    class="alert alert-info"
+                />
+
+                <field
+                    name="canonical_absolute"
+                    type="radio"
+                    default="1"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_ABSOLUTE_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_ABSOLUTE_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="canonical_category"
+                    type="radio"
+                    default="1"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_CATEGORY_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_CATEGORY_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="canonical_index"
+                    type="radio"
+                    default="1"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_INDEX_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_INDEX_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="canonical_replace"
+                    type="radio"
+                    default="0"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_REPLACE_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_CANONICAL_REPLACE_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="site_url"
+                    type="url"
+                    default=""
+                    filter="url"
+                    validate="url"
+                    schemes="http,https"
+                    hint="https://www.example.com"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_SITE_URL_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_SITE_URL_DESC"
+                />
+
+                <field
+                    name="force_https"
+                    type="radio"
+                    default="0"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_FORCE_HTTPS_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_FORCE_HTTPS_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+            </fieldset>
+
+            <fieldset name="structured" label="PLG_SYSTEM_CSKUNENASEO_FIELDSET_STRUCTURED">
+                <field
+                    name="brandheader_structured"
+                    type="brandheader"
+                    subtitle="PLG_SYSTEM_CSKUNENASEO_FIELDSET_STRUCTURED_SUBTITLE"
+                />
+
+                <field
+                    name="jsonld_mode"
+                    type="list"
+                    default="replace"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_JSONLD_MODE_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_JSONLD_MODE_DESC"
+                    validate="options"
+                >
+                    <option value="replace">PLG_SYSTEM_CSKUNENASEO_FIELD_JSONLD_MODE_REPLACE</option>
+                    <option value="off">PLG_SYSTEM_CSKUNENASEO_FIELD_JSONLD_MODE_OFF</option>
+                </field>
+
+                <field
+                    name="jsonld_text_length"
+                    type="number"
+                    default="5000"
+                    min="0"
+                    max="100000"
+                    step="1"
+                    filter="integer"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_TEXT_LENGTH_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_TEXT_LENGTH_DESC"
+                    showon="jsonld_mode:replace"
+                />
+
+                <field
+                    name="jsonld_comments"
+                    type="radio"
+                    default="1"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_COMMENTS_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_COMMENTS_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                    showon="jsonld_mode:replace"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="jsonld_comments_max"
+                    type="number"
+                    default="20"
+                    min="1"
+                    max="100"
+                    step="1"
+                    filter="integer"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_COMMENTS_MAX_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_COMMENTS_MAX_DESC"
+                    showon="jsonld_mode:replace[AND]jsonld_comments:1"
+                />
+
+                <field
+                    name="jsonld_views"
+                    type="radio"
+                    default="1"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_VIEWS_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_VIEWS_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                    showon="jsonld_mode:replace"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="author_url"
+                    type="list"
+                    default="auto"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_AUTHOR_URL_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_AUTHOR_URL_DESC"
+                    validate="options"
+                    showon="jsonld_mode:replace"
+                >
+                    <option value="auto">PLG_SYSTEM_CSKUNENASEO_FIELD_AUTHOR_URL_AUTO</option>
+                    <option value="never">PLG_SYSTEM_CSKUNENASEO_FIELD_AUTHOR_URL_NEVER</option>
+                </field>
+
+                <field
+                    name="fallback_image"
+                    type="media"
+                    default=""
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_FALLBACK_IMAGE_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_FALLBACK_IMAGE_DESC"
+                />
+            </fieldset>
+
+            <fieldset name="descriptions" label="PLG_SYSTEM_CSKUNENASEO_FIELDSET_DESCRIPTIONS">
+                <field
+                    name="brandheader_descriptions"
+                    type="brandheader"
+                    subtitle="PLG_SYSTEM_CSKUNENASEO_FIELDSET_DESCRIPTIONS_SUBTITLE"
+                />
+
+                <field
+                    name="fix_descriptions"
+                    type="radio"
+                    default="1"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_FIX_DESCRIPTIONS_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_FIX_DESCRIPTIONS_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="description_length"
+                    type="number"
+                    default="160"
+                    min="50"
+                    max="320"
+                    step="1"
+                    filter="integer"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_DESCRIPTION_LENGTH_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_DESCRIPTION_LENGTH_DESC"
+                    showon="fix_descriptions:1"
+                />
+
+                <field
+                    name="fix_social"
+                    type="radio"
+                    default="1"
+                    label="PLG_SYSTEM_CSKUNENASEO_FIELD_FIX_SOCIAL_LABEL"
+                    description="PLG_SYSTEM_CSKUNENASEO_FIELD_FIX_SOCIAL_DESC"
+                    class="btn-group btn-group-yesno"
+                    validate="options"
+                    filter="integer"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+            </fieldset>
+        </fields>
+    </config>
+</extension>

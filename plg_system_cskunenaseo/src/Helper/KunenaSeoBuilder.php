@@ -1,0 +1,611 @@
+<?php
+
+/**
+ * @package     Cybersalt.Plugin
+ * @subpackage  System.CsKunenaSeo
+ *
+ * @copyright   (C) 2026 Cybersalt. All rights reserved.
+ * @license     GNU General Public License version 2 or later
+ */
+
+namespace Cybersalt\Plugin\System\CsKunenaSeo\Helper;
+
+// phpcs:disable PSR1.Files.SideEffects
+\defined('_JEXEC') or die;
+// phpcs:enable PSR1.Files.SideEffects
+
+use Joomla\CMS\Factory;
+use Joomla\CMS\Uri\Uri;
+use Joomla\Registry\Registry;
+use Kunena\Forum\Libraries\Attachment\KunenaAttachmentHelper;
+use Kunena\Forum\Libraries\Factory\KunenaFactory;
+use Kunena\Forum\Libraries\Forum\Category\KunenaCategory;
+use Kunena\Forum\Libraries\Forum\Category\KunenaCategoryHelper;
+use Kunena\Forum\Libraries\Forum\Message\KunenaMessage;
+use Kunena\Forum\Libraries\Forum\Message\KunenaMessageHelper;
+use Kunena\Forum\Libraries\Forum\Topic\KunenaTopic;
+use Kunena\Forum\Libraries\Forum\Topic\KunenaTopicHelper;
+use Kunena\Forum\Libraries\Route\KunenaRoute;
+use Kunena\Forum\Libraries\User\KunenaUser;
+
+/**
+ * Works out the canonical addresses and the DiscussionForumPosting markup for
+ * Kunena pages. Used by the plugin on each page and by the MCP add-on's
+ * preview tools, so both always agree.
+ *
+ * Everything here reads Kunena through its own helpers and checks access as
+ * the CURRENT user: a topic or area the visitor may not read gives null, and
+ * only approved posts (hold = 0) are ever read.
+ *
+ * Kunena 6.2+ and 7.x share these class names.
+ *
+ * @since  1.0.0
+ */
+final class KunenaSeoBuilder
+{
+    /**
+     * Kunena's e-mail banner, which Kunena uses as the image of every topic.
+     *
+     * @var    string
+     * @since  1.0.0
+     */
+    public const KUNENA_BANNER = 'media/kunena/email/hero-wide.png';
+
+    /**
+     * @param   Registry  $params  The plugin's settings.
+     *
+     * @since   1.0.0
+     */
+    public function __construct(private readonly Registry $params)
+    {
+    }
+
+    /**
+     * Is Kunena installed and its library loadable?
+     *
+     * @return  boolean
+     *
+     * @since   1.0.0
+     */
+    public static function kunenaAvailable(): bool
+    {
+        if (!class_exists(KunenaTopicHelper::class) && is_dir(JPATH_LIBRARIES . '/kunena/src')) {
+            \JLoader::registerNamespace('Kunena\\Forum\\Libraries', JPATH_LIBRARIES . '/kunena/src');
+        }
+
+        return class_exists(KunenaTopicHelper::class) && class_exists(KunenaFactory::class);
+    }
+
+    /**
+     * Scheme, host and port every canonical and JSON-LD address starts with.
+     *
+     * Order: the plugin's "Site address" setting, then Joomla's $live_site,
+     * then the address of the current request. Never ends in a slash.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    public function siteBase(): string
+    {
+        $configured = trim((string) $this->params->get('site_url', ''));
+
+        if ($configured === '') {
+            $configured = trim((string) Factory::getApplication()->get('live_site', ''));
+        }
+
+        $base = $configured !== ''
+            ? (new Uri($configured))->toString(['scheme', 'host', 'port'])
+            : Uri::getInstance()->toString(['scheme', 'host', 'port']);
+
+        if ($base === '' || !preg_match('#^https?://#i', $base)) {
+            $base = Uri::getInstance()->toString(['scheme', 'host', 'port']);
+        }
+
+        if ((int) $this->params->get('force_https', 0) === 1) {
+            $base = preg_replace('#^http://#i', 'https://', $base) ?? $base;
+        }
+
+        return rtrim($base, '/');
+    }
+
+    /**
+     * Make an address absolute against siteBase().
+     *
+     * A root-relative path ("/forum/x") gets the scheme and host. An address
+     * that is already absolute keeps its own host, but gets https when
+     * "Force https" is on and the host is this site's.
+     *
+     * @param   string  $url  Address as Kunena or the document gave it.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    public function absolute(string $url): string
+    {
+        $url  = html_entity_decode(trim($url), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $base = $this->siteBase();
+
+        if ($url === '') {
+            return $base . '/';
+        }
+
+        if (preg_match('#^https?://#i', $url)) {
+            if ((int) $this->params->get('force_https', 0) === 1) {
+                $host = (string) (new Uri($base))->getHost();
+
+                if ($host !== '' && strcasecmp((string) (new Uri($url))->getHost(), $host) === 0) {
+                    $url = preg_replace('#^http://#i', 'https://', $url) ?? $url;
+                }
+            }
+
+            return $url;
+        }
+
+        if (str_starts_with($url, '//')) {
+            return (str_starts_with($base, 'https') ? 'https:' : 'http:') . $url;
+        }
+
+        if (!str_starts_with($url, '/')) {
+            $url = rtrim(Uri::root(true), '/') . '/' . $url;
+        }
+
+        return $base . $url;
+    }
+
+    /**
+     * A topic the current visitor may read, or null.
+     *
+     * @param   integer  $topicId  Kunena topic ID.
+     *
+     * @return  KunenaTopic|null
+     *
+     * @since   1.0.0
+     */
+    public function readableTopic(int $topicId): ?KunenaTopic
+    {
+        if ($topicId < 1) {
+            return null;
+        }
+
+        $topic = KunenaTopicHelper::get($topicId);
+
+        if (!$topic->exists() || (int) $topic->hold !== 0 || (int) $topic->moved_id !== 0) {
+            return null;
+        }
+
+        try {
+            if (!$topic->isAuthorised('read')) {
+                return null;
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $topic;
+    }
+
+    /**
+     * An area the current visitor may read, or null.
+     *
+     * @param   integer  $catid  Kunena category ID.
+     *
+     * @return  KunenaCategory|null
+     *
+     * @since   1.0.0
+     */
+    public function readableCategory(int $catid): ?KunenaCategory
+    {
+        if ($catid < 1) {
+            return null;
+        }
+
+        $category = KunenaCategoryHelper::get($catid);
+
+        if (!$category->exists() || (int) $category->published !== 1) {
+            return null;
+        }
+
+        try {
+            if (!$category->isAuthorised('read')) {
+                return null;
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $category;
+    }
+
+    /**
+     * The topic's own first-page address, absolute and without a query string.
+     *
+     * @param   KunenaTopic  $topic  The topic.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    public function topicUrl(KunenaTopic $topic): string
+    {
+        return $this->absolute((string) strtok((string) $topic->getUrl(null, false), '?#'));
+    }
+
+    /**
+     * An area's canonical address: its own address, plus ?start=N after page 1.
+     *
+     * @param   KunenaCategory  $category    The area.
+     * @param   integer         $limitstart  First topic shown (0 on page 1).
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    public function categoryUrl(KunenaCategory $category, int $limitstart = 0): string
+    {
+        $url = $this->absolute((string) strtok((string) $category->getUrl(null, false), '?#'));
+
+        return $limitstart > 0 ? $url . '?start=' . $limitstart : $url;
+    }
+
+    /**
+     * The forum index address: the Kunena "home" menu item when there is one
+     * (that's the address menus and links use), else the category list.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    public function indexUrl(): string
+    {
+        $menu = Factory::getApplication()->getMenu();
+        $home = null;
+
+        // The site menu only holds published items the visitor may see.
+        foreach ($menu->getItems(['component', 'access'], ['com_kunena', true]) as $item) {
+            if (($item->query['view'] ?? '') === 'home') {
+                $home = $item;
+                break;
+            }
+        }
+
+        $url = $home
+            ? \Joomla\CMS\Router\Route::_('index.php?Itemid=' . (int) $home->id, false)
+            : KunenaRoute::_('index.php?option=com_kunena&view=category&layout=list', false);
+
+        return $this->absolute((string) strtok((string) $url, '?#'));
+    }
+
+    /**
+     * DiscussionForumPosting for a topic, following Google's forum guidelines:
+     * https://developers.google.com/search/docs/appearance/structured-data/discussion-forum
+     *
+     * @param   KunenaTopic  $topic  A topic the current visitor may read (see readableTopic()).
+     *
+     * @return  array|null  The JSON-LD as an array, or null when the first post can't be read.
+     *
+     * @since   1.0.0
+     */
+    public function topicJsonLd(KunenaTopic $topic): ?array
+    {
+        $first = KunenaMessageHelper::get((int) $topic->first_post_id);
+
+        if (!$first->exists() || (int) $first->hold !== 0) {
+            return null;
+        }
+
+        $url      = $this->topicUrl($topic);
+        $textMax  = max(0, (int) $this->params->get('jsonld_text_length', 5000));
+        $text     = BbcodeText::toPlainText((string) $first->message, $textMax);
+        $headline = BbcodeText::toPlainText((string) $topic->subject, 110);
+
+        $data = [
+            '@context'         => 'https://schema.org',
+            '@type'            => 'DiscussionForumPosting',
+            '@id'              => $url . '#post-' . (int) $first->id,
+            'mainEntityOfPage' => $url,
+            'url'              => $url,
+            'headline'         => $headline,
+        ];
+
+        if ($text !== '') {
+            $data['text'] = $text;
+        }
+
+        $image = $this->postImage($first);
+
+        if ($image !== null) {
+            $data['image'] = $image;
+        }
+
+        $data['datePublished'] = $this->isoDate((int) $first->time);
+
+        if ((int) $first->modified_time > (int) $first->time) {
+            $data['dateModified'] = $this->isoDate((int) $first->modified_time);
+        }
+
+        $data['author'] = $this->person($first);
+
+        $category = $topic->getCategory();
+
+        if ($category && $category->exists()) {
+            $data['isPartOf'] = [
+                '@type' => 'WebPage',
+                'name'  => BbcodeText::toPlainText((string) $category->name),
+                'url'   => $this->categoryUrl($category),
+            ];
+        }
+
+        $replies = max(0, (int) $topic->posts - 1);
+        $stats   = [[
+            '@type'                => 'InteractionCounter',
+            'interactionType'      => 'https://schema.org/CommentAction',
+            'userInteractionCount' => $replies,
+        ]];
+
+        if ((int) $this->params->get('jsonld_views', 1) === 1) {
+            $stats[] = [
+                '@type'                => 'InteractionCounter',
+                'interactionType'      => 'https://schema.org/ViewAction',
+                'userInteractionCount' => max(0, (int) $topic->hits),
+            ];
+        }
+
+        $data['interactionStatistic'] = $stats;
+
+        if ((int) $topic->locked === 1) {
+            $data['creativeWorkStatus'] = 'Locked';
+        }
+
+        if ((int) $this->params->get('jsonld_comments', 1) === 1) {
+            $comments = $this->comments($topic, $url, $textMax);
+
+            if ($comments) {
+                $data['comment'] = $comments;
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * JSON for a <script type="application/ld+json"> block.
+     *
+     * JSON_HEX_TAG and friends are not optional: post text is user input, and
+     * a literal "</script>" in it would otherwise end the block early.
+     *
+     * @param   array  $data  JSON-LD.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    public static function encode(array $data): string
+    {
+        return (string) json_encode(
+            $data,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+    }
+
+    /**
+     * The image for a topic: the first picture in the first post, then the
+     * first image attached to it, then the "Fallback image" setting.
+     *
+     * Kunena's e-mail banner and member avatars are never used.
+     *
+     * @param   KunenaMessage  $first  The topic's first post.
+     *
+     * @return  string|null
+     *
+     * @since   1.0.0
+     */
+    public function postImage(KunenaMessage $first): ?string
+    {
+        $inline = BbcodeText::firstImage((string) $first->message);
+
+        if ($inline !== null) {
+            return $this->absolute($inline);
+        }
+
+        $attachment = $this->firstImageAttachment($first);
+
+        if ($attachment !== null) {
+            return $attachment;
+        }
+
+        return $this->fallbackImage();
+    }
+
+    /**
+     * The "Fallback image" setting as an absolute address, or null.
+     *
+     * @return  string|null
+     *
+     * @since   1.0.0
+     */
+    public function fallbackImage(): ?string
+    {
+        $image = trim((string) $this->params->get('fallback_image', ''));
+
+        if ($image === '') {
+            return null;
+        }
+
+        // Media fields store "images/x.png#joomlaImage://local-images/x.png?width=…".
+        $image = (string) strtok($image, '#');
+
+        if ($image === '' || preg_match('#^(?!https?://)[a-z][a-z0-9+.-]*:#i', $image)) {
+            return null;
+        }
+
+        return $this->absolute($image);
+    }
+
+    /**
+     * The approved replies, oldest first, as schema.org Comment objects.
+     *
+     * @param   KunenaTopic  $topic    The topic.
+     * @param   string       $url      The topic's canonical address.
+     * @param   integer      $textMax  Text length limit.
+     *
+     * @return  array
+     *
+     * @since   1.0.0
+     */
+    private function comments(KunenaTopic $topic, string $url, int $textMax): array
+    {
+        $max = (int) $this->params->get('jsonld_comments_max', 20);
+
+        if ($max < 1) {
+            return [];
+        }
+
+        $max      = min($max, 100);
+        $messages = KunenaMessageHelper::getMessagesByTopic($topic, 0, $max + 1, 'ASC', 0);
+        $comments = [];
+
+        foreach ($messages as $message) {
+            if ((int) $message->id === (int) $topic->first_post_id || (int) $message->hold !== 0) {
+                continue;
+            }
+
+            $text = BbcodeText::toPlainText((string) $message->message, $textMax);
+
+            if ($text === '') {
+                continue;
+            }
+
+            $comments[] = [
+                '@type'         => 'Comment',
+                'url'           => $this->messageUrl($message, $url),
+                'author'        => $this->person($message),
+                'datePublished' => $this->isoDate((int) $message->time),
+                'text'          => $text,
+            ];
+
+            if (\count($comments) >= $max) {
+                break;
+            }
+        }
+
+        return $comments;
+    }
+
+    /**
+     * A reply's own address, falling back to the topic address with an anchor.
+     *
+     * @param   KunenaMessage  $message   The reply.
+     * @param   string         $topicUrl  The topic's canonical address.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    private function messageUrl(KunenaMessage $message, string $topicUrl): string
+    {
+        try {
+            $url = (string) $message->getPermaUrl(null, false);
+
+            if ($url !== '') {
+                return $this->absolute($url);
+            }
+        } catch (\Throwable $e) {
+            // Fall through to the anchor.
+        }
+
+        return $topicUrl . '#' . (int) $message->id;
+    }
+
+    /**
+     * schema.org Person for a post's author, named the way Kunena shows names.
+     *
+     * The profile address is added only when the "Author address" setting
+     * allows it and the current visitor could open the profile (Kunena's own
+     * "guests may see profiles" rule decides that).
+     *
+     * @param   KunenaMessage  $message  The post.
+     *
+     * @return  array
+     *
+     * @since   1.0.0
+     */
+    private function person(KunenaMessage $message): array
+    {
+        $person = ['@type' => 'Person'];
+        $userId = (int) $message->userid;
+
+        if ($userId > 0) {
+            /** @var KunenaUser $user */
+            $user = $message->getAuthor();
+            $name = trim((string) $user->getName((string) $message->name, false));
+        } else {
+            $user = null;
+            $name = trim((string) $message->name);
+        }
+
+        $person['name'] = $name !== '' ? $name : 'Guest';
+
+        if ($user && $this->params->get('author_url', 'auto') !== 'never') {
+            try {
+                $profile = $user->getURL(false);
+
+                if (\is_string($profile) && $profile !== '') {
+                    $person['url'] = $this->absolute($profile);
+                }
+            } catch (\Throwable $e) {
+                // No address is better than a broken page.
+            }
+        }
+
+        return $person;
+    }
+
+    /**
+     * The first image attached to the post, when attachments are public.
+     *
+     * @param   KunenaMessage  $first  The topic's first post.
+     *
+     * @return  string|null
+     *
+     * @since   1.0.0
+     */
+    private function firstImageAttachment(KunenaMessage $first): ?string
+    {
+        try {
+            if ((int) KunenaFactory::getConfig()->attachmentProtection === 1) {
+                return null;
+            }
+
+            foreach (KunenaAttachmentHelper::getByMessage((int) $first->id) as $attachment) {
+                if ($attachment->isImage() && $attachment->isAuthorised('read')) {
+                    $url = (string) $attachment->getUrl(false, false, false);
+
+                    if ($url !== '') {
+                        return $this->absolute($url);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * ISO 8601 date from a Kunena Unix timestamp.
+     *
+     * @param   integer  $time  Unix time.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    private function isoDate(int $time): string
+    {
+        return Factory::getDate($time)->toISO8601();
+    }
+}

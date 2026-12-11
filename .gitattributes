@@ -1,0 +1,25 @@
+# Normalise line endings.
+#
+# Joomla runs on Linux in production. Shipping CRLF in a package is a low-grade
+# hazard (some tooling and diff surfaces treat it as a whole-file change) and it
+# makes PHP_CodeSniffer's Generic.Files.LineEndings sniff fail on every file when
+# the repo is checked out on Windows.
+#
+# `eol=lf` forces LF in the working tree on every platform, not just in the repo,
+# so phpcs sees the same bytes locally that CI sees.
+
+* text=auto eol=lf
+
+*.php    text eol=lf
+*.xml    text eol=lf
+*.ini    text eol=lf
+*.md     text eol=lf
+*.json   text eol=lf
+*.yml    text eol=lf
+*.svg    text eol=lf
+*.html   text eol=lf
+
+# PowerShell is the one place CRLF is genuinely expected on Windows.
+*.ps1    text eol=crlf
+
+*.zip    binary

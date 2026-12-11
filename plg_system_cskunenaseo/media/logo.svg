@@ -1,0 +1,23 @@
+<!--
+  Cybersalt Video Schema - extension logo
+
+  Copyright (C) 2026 Cybersalt. All rights reserved.
+  License: GNU General Public License version 2 or later
+
+  Tabler Icons "braces" (MIT licensed) in cobalt #0102E1 around an orange
+  #FE9904 play button: a video, described as structured data.
+
+  Tabler grid kept in its 24-unit space via scale(50), 1200x1200 intrinsic,
+  per the Cybersalt extension-logos convention.
+
+  Chosen by Tim (concept D of 4), 2026-11-14.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="scale(50)">
+    <g stroke="#0102E1">
+      <path d="M7 4a2 2 0 0 0 -2 2v3a2 3 0 0 1 -2 3a2 3 0 0 1 2 3v3a2 2 0 0 0 2 2" />
+      <path d="M17 4a2 2 0 0 1 2 2v3a2 3 0 0 0 2 3a2 3 0 0 0 -2 3v3a2 2 0 0 1 -2 2" />
+    </g>
+    <path d="M10 9v6l5 -3z" stroke="#FE9904" fill="#FE9904" fill-opacity="0.18" />
+  </g>
+</svg>
