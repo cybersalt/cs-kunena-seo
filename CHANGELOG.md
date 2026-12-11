@@ -28,5 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Switched on at install**: there is nothing to set up first. A note appears if Kunena isn't installed yet.
 - **Updates through Joomla** from cybersalt.com, with the Changelog button.
 
+### 🔒 Security (review before first release, December 11, 2026; every finding fixed)
+- **Members-only and offline forums**: with Kunena's "Registered Users Only" on, a guest gets Kunena's 403 notice; with "Forum Offline" on, everyone but admins gets the 503 notice. The plugin now adds nothing to those pages (it checks both settings and the page's status), so no post text reaches them.
+- **"Hide Replies For Guests"** (Kunena's teaser setting) is respected: guests' structured data has no replies.
+- **Hidden tags written oddly** (`[confidential<TAB>]`, `[hide"x"]`) are recognised the way Kunena's own parser reads them, so their text stays hidden.
+- **An image attached inside a hidden block** is never used as the topic image or share image.
+- **The share image never comes from an unapproved first post.**
+- **Very long or crafted posts** are read only up to a size limit, so they can't slow pages down.
+- "[Solved]" and other words in square brackets are no longer treated as BBCode, and a literal "<" no longer cuts the rest of a post's text.
+
 ### 🧪 Tested
-- **Joomla 6.1.4 / PHP 8.3 / Kunena 7.1.1** (local test site, December 11, 2026): topic, area, index and address variants before and after; a topic with `[confidential]`, `[hide]`, `[spoiler]`, `[code]`, a literal `</script>` and a held reply (none of the hidden text or the held reply appears, the script tag can't be closed early); a Registered-only topic (guests get 401 and no structured data); 29 checks of the BBCode-to-text rules (`tests/bbcode-text.php`).
+- **Joomla 6.1.4 / PHP 8.3 / Kunena 7.1.1** (local test site, December 11, 2026): topic, area, index and address variants before and after; a topic with `[confidential]`, `[hide]`, `[spoiler]`, `[code]`, a literal `</script>` and a held reply (none of the hidden text or the held reply appears, the script tag can't be closed early); a Registered-only topic (guests get 401 and no structured data); Kunena's "Registered Users Only" (403, nothing added), "Forum Offline" (503, nothing added) and "Hide Replies For Guests" (no replies); 41 checks of the BBCode-to-text rules (`tests/bbcode-text.php`).

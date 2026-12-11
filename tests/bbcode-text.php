@@ -44,6 +44,22 @@ ini_set('pcre.backtrack_limit', '5');
 $check('hidden cut even when regex fails', $t('safe [hide]' . str_repeat('secret ', 50) . '[/hide] after'), 'safe');
 ini_set('pcre.backtrack_limit', $limit);
 
+// Tag names end where Kunena's lexer ends them (any non-alphanumeric).
+$check('tab after hidden tag name', $t("a [confidential\t]secret[/confidential] b"), 'a b');
+$check('quote after hidden tag name', $t('a [hide"x"]secret[/hide] b'), 'a b');
+$check('unclosed hide with tab', $t("ok [hide\tsecret"), 'ok');
+$check('hide at the very end', $t('ok [hide'), 'ok');
+$check('hidden-looking word is not a tag', $t('read [hidden] notes'), 'read [hidden] notes');
+$check('image inside tab-hide ignored', BbcodeText::firstImage("[hide\t][img]https://x.test/s.png[/img][/hide]"), null);
+
+// Prose in brackets and "<" survive.
+$check('[Solved] kept', $t('[Solved] It works'), '[Solved] It works');
+$check('less-than kept', $t('if a < b then'), 'if a < b then');
+$check('hasBbcode real tag', BbcodeText::hasBbcode('see [url=https://x]x[/url]'), true);
+$check('hasBbcode half tag', BbcodeText::hasBbcode('Product page [url=https://www.energ'), true);
+$check('hasBbcode prose', BbcodeText::hasBbcode('[Solved] Engage menu'), false);
+$check('withoutHidden keeps the rest', BbcodeText::withoutHidden('a [attachment=5]x.png[/attachment] [hide]h[/hide] b'), 'a [attachment=5]x.png[/attachment]   b');
+
 // Formatting goes, words stay.
 $check('url with text', $t('see [url=https://x.test/a]the docs[/url] now'), 'see the docs now');
 $check('bare url', $t('[url]https://x.test/a[/url]'), 'https://x.test/a');

@@ -27,6 +27,7 @@ use Kunena\Forum\Libraries\Forum\Topic\KunenaTopic;
 use Kunena\Forum\Libraries\Forum\Topic\KunenaTopicHelper;
 use Kunena\Forum\Libraries\Route\KunenaRoute;
 use Kunena\Forum\Libraries\User\KunenaUser;
+use Kunena\Forum\Libraries\User\KunenaUserHelper;
 
 /**
  * Works out the canonical addresses and the DiscussionForumPosting markup for
@@ -155,6 +156,47 @@ final class KunenaSeoBuilder
     }
 
     /**
+     * May the current visitor see forum content at all?
+     *
+     * Kunena checks "Forum offline" and "Registered users only" before any
+     * category or topic access, and shows a notice page instead (503/403).
+     * isAuthorised('read') does not know about either, so check them first.
+     *
+     * @return  boolean
+     *
+     * @since   1.0.0
+     */
+    public function visitorSeesForum(): bool
+    {
+        $config = KunenaFactory::getConfig();
+        $me     = KunenaUserHelper::getMyself();
+
+        if ((int) $config->boardOffline === 1 && !($me && $me->isAdmin())) {
+            return false;
+        }
+
+        if ((int) $config->regOnly === 1 && !($me && $me->exists())) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Does Kunena hide reply text from the current visitor ("Hide replies for guests")?
+     *
+     * @return  boolean
+     *
+     * @since   1.0.0
+     */
+    public function repliesHiddenFromVisitor(): bool
+    {
+        $me = KunenaUserHelper::getMyself();
+
+        return (int) KunenaFactory::getConfig()->teaser === 1 && !($me && (int) $me->userid > 0);
+    }
+
+    /**
      * A topic the current visitor may read, or null.
      *
      * @param   integer  $topicId  Kunena topic ID.
@@ -165,7 +207,7 @@ final class KunenaSeoBuilder
      */
     public function readableTopic(int $topicId): ?KunenaTopic
     {
-        if ($topicId < 1) {
+        if ($topicId < 1 || !$this->visitorSeesForum()) {
             return null;
         }
 
@@ -197,7 +239,7 @@ final class KunenaSeoBuilder
      */
     public function readableCategory(int $catid): ?KunenaCategory
     {
-        if ($catid < 1) {
+        if ($catid < 1 || !$this->visitorSeesForum()) {
             return null;
         }
 
@@ -358,7 +400,8 @@ final class KunenaSeoBuilder
             $data['creativeWorkStatus'] = 'Locked';
         }
 
-        if ((int) $this->params->get('jsonld_comments', 1) === 1) {
+        // Kunena shows guests a notice instead of reply text when "Hide replies for guests" is on.
+        if ((int) $this->params->get('jsonld_comments', 1) === 1 && !$this->repliesHiddenFromVisitor()) {
             $comments = $this->comments($topic, $url, $textMax);
 
             if ($comments) {
@@ -579,7 +622,16 @@ final class KunenaSeoBuilder
                 return null;
             }
 
+            // An inline attachment shows only where its [attachment=ID] tag sits, so
+            // one inside a hidden block must not become the image.
+            $visible = BbcodeText::withoutHidden((string) $first->message);
+
             foreach (KunenaAttachmentHelper::getByMessage((int) $first->id) as $attachment) {
+                if ((int) $attachment->inline === 1
+                    && !preg_match('#\[attachment=' . (int) $attachment->id . '(?![0-9])#i', $visible)) {
+                    continue;
+                }
+
                 if ($attachment->isImage() && $attachment->isAuthorised('read')) {
                     $url = (string) $attachment->getUrl(false, false, false);
 

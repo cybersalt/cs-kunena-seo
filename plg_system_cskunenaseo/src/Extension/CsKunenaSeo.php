@@ -115,6 +115,18 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
      */
     private function fixPage(HtmlDocument $doc, KunenaSeoBuilder $builder): void
     {
+        // Kunena answers 403/404/503 with a notice page (members only, offline,
+        // no access). Such a page gets nothing added.
+        foreach ($this->getApplication()->getHeaders() as $header) {
+            if (strtolower((string) $header['name']) === 'status' && (int) $header['value'] !== 200) {
+                return;
+            }
+        }
+
+        if (!$builder->visitorSeesForum()) {
+            return;
+        }
+
         $input  = $this->getApplication()->getInput();
         $view   = $input->getCmd('view');
         $layout = $input->getCmd('layout', 'default');
@@ -175,7 +187,7 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
 
             if ($image === null) {
                 $first = \Kunena\Forum\Libraries\Forum\Message\KunenaMessageHelper::get((int) $topic->first_post_id);
-                $image = $first->exists() ? $builder->postImage($first) : $builder->fallbackImage();
+                $image = $first->exists() && (int) $first->hold === 0 ? $builder->postImage($first) : $builder->fallbackImage();
             }
 
             $this->fixShareImage($doc, $image);
@@ -429,13 +441,16 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
     {
         $length = max(50, min(320, (int) $this->params->get('description_length', 160)));
         $clean  = $source !== null ? BbcodeText::toPlainText($source, $length, false) : null;
+        $start  = $source !== null ? mb_substr(trim($source), 0, 20, 'UTF-8') : '';
 
-        $fix = function (string $current) use ($clean, $length): ?string {
-            if ($current === '' || !preg_match('#\[/?[a-z*][^\]]*\]|\[[a-z/][^\]]*$#i', $current)) {
+        $fix = function (string $current) use ($clean, $length, $start): ?string {
+            if ($current === '' || !BbcodeText::hasBbcode($current)) {
                 return null;
             }
 
-            if ($clean !== null && $clean !== '') {
+            // Rebuild from the full area description only when that is where this
+            // text came from (not a menu item's own meta description).
+            if ($clean !== null && $clean !== '' && $start !== '' && str_starts_with(trim($current), $start)) {
                 return $clean;
             }
 
