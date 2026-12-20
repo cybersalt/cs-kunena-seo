@@ -15,6 +15,7 @@ namespace Cybersalt\Plugin\System\CsKunenaSeo\Helper;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 use Kunena\Forum\Libraries\Attachment\KunenaAttachmentHelper;
@@ -339,7 +340,7 @@ final class KunenaSeoBuilder
 
         $url      = $this->topicUrl($topic);
         $textMax  = max(0, (int) $this->params->get('jsonld_text_length', 5000));
-        $text     = BbcodeText::toPlainText((string) $first->message, $textMax);
+        $text     = $this->plainText((string) $first->message, $textMax);
         $headline = BbcodeText::toPlainText((string) $topic->subject, 110);
 
         $data = [
@@ -410,6 +411,36 @@ final class KunenaSeoBuilder
         }
 
         return $data;
+    }
+
+    /**
+     * A post's text as a search engine may see it.
+     *
+     * Like Kunena's own descriptions, e-mail addresses are left out while
+     * Joomla's "Content - Email Cloaking" plugin is on: the page hides them from
+     * harvesters, so the head and the structured data must not print them.
+     *
+     * @param   string   $bbcode    Raw Kunena message.
+     * @param   integer  $maxChars  Cut to this many characters (0 = no limit).
+     * @param   boolean  $keepCode  Keep the text inside [code] blocks.
+     *
+     * @return  string
+     *
+     * @since   1.0.0
+     */
+    public function plainText(string $bbcode, int $maxChars = 0, bool $keepCode = true): string
+    {
+        if (!PluginHelper::isEnabled('content', 'emailcloak')) {
+            return BbcodeText::toPlainText($bbcode, $maxChars, $keepCode);
+        }
+
+        // Here for addresses inside BBCode values ([url=mailto:…]); toPlainText()
+        // removes the rest once tags and entities are gone. Capped and anchored
+        // at the start of a word, so a long post can't make the pattern slow.
+        $bbcode = mb_strcut($bbcode, 0, BbcodeText::MAX_INPUT, 'UTF-8');
+        $bbcode = preg_replace('/(?<![^\s\[\]=:"\'<>])[^\s@\[\]=:"\'<>]++@[^\s@\[\]"\'<>]++/', ' ', $bbcode) ?? '';
+
+        return BbcodeText::toPlainText($bbcode, $maxChars, $keepCode, true);
     }
 
     /**
@@ -515,7 +546,7 @@ final class KunenaSeoBuilder
                 continue;
             }
 
-            $text = BbcodeText::toPlainText((string) $message->message, $textMax);
+            $text = $this->plainText((string) $message->message, $textMax);
 
             if ($text === '') {
                 continue;

@@ -17,11 +17,15 @@ namespace Cybersalt\Plugin\System\CsKunenaSeo\Extension;
 use Cybersalt\Plugin\System\CsKunenaSeo\Helper\BbcodeText;
 use Cybersalt\Plugin\System\CsKunenaSeo\Helper\KunenaSeoBuilder;
 use Joomla\CMS\Document\HtmlDocument;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\Database\DatabaseAwareTrait;
 use Joomla\Event\Event;
 use Joomla\Event\SubscriberInterface;
+use Kunena\Forum\Libraries\Forum\Message\KunenaMessageHelper;
+use Kunena\Forum\Libraries\Forum\Topic\KunenaTopic;
+use Kunena\Forum\Libraries\Html\KunenaParser;
 
 /**
  * CS Kunena SEO: fixes what Kunena tells search engines about forum pages.
@@ -145,7 +149,7 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
         }
 
         if ((int) $this->params->get('fix_descriptions', 1) === 1) {
-            $this->cleanDescriptions($doc, null);
+            $this->cleanDescriptions($doc);
         }
     }
 
@@ -182,16 +186,116 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
             }
         }
 
+        if ((int) $this->params->get('fix_descriptions', 1) === 1) {
+            $this->fixTopicDescriptions($doc, $builder, $topic);
+        }
+
         if ((int) $this->params->get('fix_social', 1) === 1) {
             $image = $data['image'] ?? null;
 
             if ($image === null) {
-                $first = \Kunena\Forum\Libraries\Forum\Message\KunenaMessageHelper::get((int) $topic->first_post_id);
+                $first = KunenaMessageHelper::get((int) $topic->first_post_id);
                 $image = $first->exists() && (int) $first->hold === 0 ? $builder->postImage($first) : $builder->fallbackImage();
             }
 
             $this->fixShareImage($doc, $image);
             $this->setShareUrl($doc, $this->pageCanonical($doc, $builder) ?? $builder->topicUrl($topic));
+        }
+    }
+
+    /**
+     * Topic page: rebuild the descriptions Kunena made from the first post.
+     *
+     * Kunena's stripBBCode() drops the words inside [url] and [color], so "we
+     * bought [url=…]Energize Themes[/url]." becomes "we bought ." Only a value
+     * that is exactly what Kunena wrote is replaced, so a description set by a
+     * menu item or another extension stays.
+     *
+     * @param   HtmlDocument      $doc      The page.
+     * @param   KunenaSeoBuilder  $builder  Text builder.
+     * @param   KunenaTopic       $topic    A topic the visitor may read.
+     *
+     * @return  void
+     *
+     * @since   1.0.0
+     */
+    private function fixTopicDescriptions(HtmlDocument $doc, KunenaSeoBuilder $builder, KunenaTopic $topic): void
+    {
+        $first = KunenaMessageHelper::get((int) $topic->first_post_id);
+        $raw   = (string) $topic->first_post_message;
+
+        if (!$first->exists() || (int) $first->hold !== 0 || trim($raw) === '') {
+            return;
+        }
+
+        $current = (string) $doc->getDescription();
+        $shares  = [];
+
+        foreach (['og:description' => 'property', 'twitter:description' => 'name'] as $name => $attribute) {
+            $value = (string) $doc->getMetaData($name, $attribute);
+
+            if ($value !== '') {
+                $shares[$name] = [$attribute, $value];
+            }
+        }
+
+        if ($current === '' && !$shares) {
+            return;
+        }
+
+        $length  = max(50, min(320, (int) $this->params->get('description_length', 160)));
+        $subject = BbcodeText::toPlainText((string) $topic->subject, $length, false);
+
+        // When hidden blocks take all of the post, the subject (Kunena would show
+        // whatever its own, narrower hidden-tag removal leaves).
+        $clean = $builder->plainText((string) $first->message, $length, false);
+        $clean = $clean !== '' ? $clean : $subject;
+
+        if ($clean === '') {
+            return;
+        }
+
+        // What Kunena's TopicItemDisplay::prepareDocument() wrote, worked out the
+        // same way. Each stripBBCode() call also runs the content plugins, so only
+        // the forms this page needs are worked out.
+        if ($current !== '') {
+            $oneSpace = preg_replace('/\s+/', ' ', $raw) ?? $raw;
+            $tail     = ' - ' . Text::_('COM_KUNENA_PAGES') . ' ';
+            $done     = false;
+
+            // Page 2 and later: "<130 characters> - Page N".
+            if (preg_match('/^(.+)' . preg_quote($tail, '/') . '(\d+)$/s', $current, $m)) {
+                $short = (string) KunenaParser::stripBBCode($oneSpace, 130, false);
+
+                if ($short !== '' && $m[1] === $short) {
+                    $paged = $builder->plainText((string) $first->message, max(50, $length - 30), false);
+                    $doc->setDescription(($paged !== '' ? $paged : $subject) . $tail . $m[2]);
+                    $done = true;
+                }
+            }
+
+            if (!$done) {
+                $kunena = (string) KunenaParser::stripBBCode($oneSpace, 160, false);
+
+                // With nothing left after stripBBCode(), Kunena uses the subject.
+                $same = $kunena !== ''
+                    ? $current === $kunena
+                    : $current === (string) KunenaParser::parseText((string) $topic->displayField('subject'));
+
+                if ($same) {
+                    $doc->setDescription($clean);
+                }
+            }
+        }
+
+        if ($shares) {
+            $kunenaShare = preg_replace('/\s+/', ' ', (string) KunenaParser::stripBBCode($raw, 160, false));
+
+            foreach ($shares as $name => [$attribute, $value]) {
+                if ($value === $kunenaShare) {
+                    $doc->setMetaData($name, $clean, $attribute);
+                }
+            }
         }
     }
 
@@ -222,7 +326,7 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
         }
 
         if ((int) $this->params->get('fix_descriptions', 1) === 1) {
-            $this->cleanDescriptions($doc, (string) $category->description);
+            $this->fixAreaDescriptions($doc, (string) $category->description);
         }
 
         if ((int) $this->params->get('fix_social', 1) === 1) {
@@ -424,34 +528,68 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Take BBCode out of the meta, Open Graph and Twitter descriptions.
+     * Area page: rebuild the descriptions Kunena made from the area description.
      *
-     * On an area page Kunena cuts the raw description at 140 bytes, often in
-     * the middle of a [url=…] tag, so the clean text is rebuilt from the full
-     * description instead of repairing the cut one.
+     * Kunena cuts the raw description at 140 bytes (mid-word, often in the
+     * middle of a [url=…] tag), adds "... " and, after page 1, " - Page N"; the
+     * share tags get the whole raw BBCode. Only a value that is exactly what
+     * Kunena wrote is replaced, so a menu item's own description stays.
      *
      * @param   HtmlDocument  $doc     The page.
-     * @param   string|null   $source  Full BBCode the descriptions came from, when known.
+     * @param   string        $source  The area's description (BBCode).
      *
      * @return  void
      *
      * @since   1.0.0
      */
-    private function cleanDescriptions(HtmlDocument $doc, ?string $source): void
+    private function fixAreaDescriptions(HtmlDocument $doc, string $source): void
+    {
+        if (trim($source) === '') {
+            return;
+        }
+
+        $length  = max(50, min(320, (int) $this->params->get('description_length', 160)));
+        $current = (string) $doc->getDescription();
+        $cut     = substr($source, 0, 140) . '... ';
+
+        if ($current !== '' && str_starts_with($current, $cut)) {
+            $pages = substr($current, \strlen($cut));
+
+            if ($pages === '' || preg_match('/^ - ' . preg_quote(Text::_('COM_KUNENA_PAGES'), '/') . ' \d+$/', $pages)) {
+                $clean = BbcodeText::toPlainText($source, max(50, $length - \strlen($pages)), false);
+
+                if ($clean !== '') {
+                    $doc->setDescription($clean . $pages);
+                }
+            }
+        }
+
+        $clean = BbcodeText::toPlainText($source, $length, false);
+
+        foreach (['og:description' => 'property', 'twitter:description' => 'name'] as $name => $attribute) {
+            if ($clean !== '' && (string) $doc->getMetaData($name, $attribute) === $source) {
+                $doc->setMetaData($name, $clean, $attribute);
+            }
+        }
+    }
+
+    /**
+     * Take BBCode out of the meta, Open Graph and Twitter descriptions of any
+     * other Kunena page (a menu item's description, another extension's).
+     *
+     * @param   HtmlDocument  $doc  The page.
+     *
+     * @return  void
+     *
+     * @since   1.0.0
+     */
+    private function cleanDescriptions(HtmlDocument $doc): void
     {
         $length = max(50, min(320, (int) $this->params->get('description_length', 160)));
-        $clean  = $source !== null ? BbcodeText::toPlainText($source, $length, false) : null;
-        $start  = $source !== null ? mb_substr(trim($source), 0, 20, 'UTF-8') : '';
 
-        $fix = function (string $current) use ($clean, $length, $start): ?string {
+        $fix = static function (string $current) use ($length): ?string {
             if ($current === '' || !BbcodeText::hasBbcode($current)) {
                 return null;
-            }
-
-            // Rebuild from the full area description only when that is where this
-            // text came from (not a menu item's own meta description).
-            if ($clean !== null && $clean !== '' && $start !== '' && str_starts_with(trim($current), $start)) {
-                return $clean;
             }
 
             return BbcodeText::toPlainText(preg_replace('#\.\.\.\s*$#', '', $current) ?? $current, $length, false);

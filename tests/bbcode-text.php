@@ -87,5 +87,22 @@ $check('protocol-relative refused', BbcodeText::firstImage('[img]//evil.test/a.p
 $check('root-relative allowed', BbcodeText::firstImage('[img]/images/a.png[/img]'), '/images/a.png');
 $check('no image', BbcodeText::firstImage('nothing here'), null);
 
+// E-mail addresses (the e-mail cloaking case: KunenaSeoBuilder::plainText() passes true).
+$check('email dropped', $t('Write to sales@example.com today', 0, true, true), 'Write to today');
+$check('email split by bbcode', $t('mail joe[b][/b]@example.com now', 0, true, true), 'mail now');
+$check('email as entity', $t('mail joe&#64;example.com now', 0, true, true), 'mail now');
+$check('email at ip', $t('mail joe@192.168.1.10 now', 0, true, true), 'mail now');
+$check('email localhost', $t('mail joe@localhost now', 0, true, true), 'mail now');
+$check('email idn', $t('mail joe@例え.テスト now', 0, true, true), 'mail now');
+$check('mailto link keeps words', $t('[url=mailto:a@b.co]Mail us[/url] please', 0, true, true), 'Mail us please');
+$check('emails kept when off', $t('Write to sales@example.com', 0), 'Write to sales@example.com');
+
+// Long input without an address stays fast even with PCRE JIT off.
+ini_set('pcre.jit', '0');
+$long  = str_repeat('a.', 100000);
+$start = microtime(true);
+$t($long . ' x@b.' . str_repeat('b.', 50000), 160, true, true);
+$check('long input under 1 s without JIT', microtime(true) - $start < 1.0, true);
+
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";
 exit($failures ? 1 : 0);

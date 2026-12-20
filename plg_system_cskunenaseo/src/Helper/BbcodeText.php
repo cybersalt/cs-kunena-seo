@@ -77,20 +77,21 @@ final class BbcodeText
      * @var    integer
      * @since  1.0.0
      */
-    private const MAX_INPUT = 200000;
+    public const MAX_INPUT = 200000;
 
     /**
      * Plain text from BBCode.
      *
-     * @param   string   $bbcode    Raw Kunena message or description.
-     * @param   integer  $maxChars  Cut to this many characters on a word boundary (0 = no limit).
-     * @param   boolean  $keepCode  Keep the text inside [code] blocks.
+     * @param   string   $bbcode      Raw Kunena message or description.
+     * @param   integer  $maxChars    Cut to this many characters on a word boundary (0 = no limit).
+     * @param   boolean  $keepCode    Keep the text inside [code] blocks.
+     * @param   boolean  $dropEmails  Leave out anything shaped like an e-mail address.
      *
      * @return  string
      *
      * @since   1.0.0
      */
-    public static function toPlainText(string $bbcode, int $maxChars = 0, bool $keepCode = true): string
+    public static function toPlainText(string $bbcode, int $maxChars = 0, bool $keepCode = true, bool $dropEmails = false): string
     {
         $limit = $maxChars > 0 ? min(self::MAX_INPUT, max(20000, $maxChars * 8)) : self::MAX_INPUT;
         $text  = self::withoutHidden(mb_strcut($bbcode, 0, $limit, 'UTF-8'));
@@ -122,6 +123,14 @@ final class BbcodeText
 
         // Only things shaped like HTML tags go; "a < b" stays.
         $text = preg_replace('#<\s*/?\s*[a-z!][^<>]*>#i', '', $text) ?? $text;
+
+        // After tags and entities are gone, so "joe[b][/b]@x.com" and
+        // "joe&#64;x.com" are caught too. Any word with an @ inside goes (IP
+        // and non-Latin domains included); anchored at a word start, so linear.
+        if ($dropEmails) {
+            $text = preg_replace('/(?<!\S)[^\s@]*+@[^\s@]++(?:@[^\s@]++)*+/', ' ', $text) ?? '';
+        }
+
         $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
 
         return $maxChars > 0 ? self::cut($text, $maxChars) : $text;
