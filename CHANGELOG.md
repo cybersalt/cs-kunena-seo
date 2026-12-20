@@ -5,6 +5,14 @@ All notable changes to CS Kunena SEO will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-19
+
+### 🐛 Bug Fixes
+- **Forum index canonical on forums that open on Recent Topics**: Kunena's own install opens the forum home menu item on Recent Topics, not on the category index. 1.0.0 still pointed `/forum/index` at the forum home address, telling search engines the category index was a copy of Recent Topics. The index's canonical now goes to the forum home only when that item opens on the index (its Default Page), otherwise to the Index menu item. Forums whose home opens on the index see no change.
+- **Menu items a visitor can't open are no longer used for the forum index address**: the menu lookup asked Joomla for `access = true`, which matches every access level, so a Registered-only Kunena home or Index item could become the canonical guests and search engines see. Joomla now applies the visitor's own access levels.
+- **Index pages limited to some sections** (a Category Index menu item with sections chosen) no longer get the whole forum index's canonical, and are never picked as the forum index address.
+- **Sites without search engine friendly URLs**: addresses kept their query string cut off, so area and index canonicals became `/index.php` (the site home page). The query string is now kept when SEF URLs are off (`&start=N` on later area pages), and a canonical cut down to a bare `/index.php` on a forum page (what Kunena's own topic canonical becomes on such sites) is replaced with the page's own address.
+
 ## [1.0.0] - 2026-12-19
 
 ### 📦 New Features (first version)

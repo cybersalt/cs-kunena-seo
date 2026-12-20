@@ -20,6 +20,7 @@ use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Plugin\CMSPlugin;
+use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseAwareTrait;
 use Joomla\Event\Event;
 use Joomla\Event\SubscriberInterface;
@@ -139,7 +140,8 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
             $this->fixTopic($doc, $builder, $input->getInt('id'));
         } elseif ($view === 'category' && \in_array($layout, ['', 'default'], true) && $input->getInt('catid') > 0) {
             $this->fixCategory($doc, $builder, $input->getInt('catid'), max(0, $input->getInt('limitstart')));
-        } elseif ($view === 'home' || ($view === 'category' && $layout === 'list')) {
+        } elseif ($view === 'home' || ($view === 'category' && $layout === 'list'
+            && KunenaSeoBuilder::isFullIndex(['view' => $view, 'layout' => $layout, 'catid' => $input->getString('catid', '')]))) {
             $this->fixIndex($doc, $builder);
         }
 
@@ -173,6 +175,12 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
 
         if ($topic === null) {
             return;
+        }
+
+        // Without search engine friendly addresses Kunena cuts its topic canonical
+        // down to "/index.php" (it drops the query string): use the topic's address.
+        if ((int) $this->params->get('canonical_absolute', 1) === 1) {
+            $this->replaceSiteRootCanonical($doc, $builder, $builder->topicUrl($topic));
         }
 
         $data = null;
@@ -322,6 +330,7 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
         $url = $builder->categoryUrl($category, $limitstart);
 
         if ((int) $this->params->get('canonical_category', 1) === 1) {
+            $this->replaceSiteRootCanonical($doc, $builder, $url);
             $this->setCanonicalIfMissing($doc, $url);
         }
 
@@ -350,6 +359,7 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
         $url = $builder->indexUrl();
 
         if ((int) $this->params->get('canonical_index', 1) === 1) {
+            $this->replaceSiteRootCanonical($doc, $builder, $url);
             $this->setCanonicalIfMissing($doc, $url);
         }
 
@@ -383,6 +393,40 @@ final class CsKunenaSeo extends CMSPlugin implements SubscriberInterface
         }
 
         $doc->addHeadLink(htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), 'canonical');
+    }
+
+    /**
+     * On sites without search engine friendly addresses, replace canonicals
+     * that point at the bare site entry point "/index.php" (what Kunena's own
+     * canonical becomes there). A forum page is never the site's home page.
+     *
+     * @param   HtmlDocument      $doc      The page.
+     * @param   KunenaSeoBuilder  $builder  Address builder.
+     * @param   string            $url      Absolute address to use instead.
+     *
+     * @return  void
+     *
+     * @since   1.0.1
+     */
+    private function replaceSiteRootCanonical(HtmlDocument $doc, KunenaSeoBuilder $builder, string $url): void
+    {
+        if ($builder->sefUrls()) {
+            return;
+        }
+
+        $root  = $builder->absolute(Uri::root(true) . '/index.php');
+        $found = false;
+
+        foreach ($this->canonicalKeys($doc) as $key) {
+            if (rtrim($builder->absolute((string) $key), '/') === $root) {
+                unset($doc->_links[$key]);
+                $found = true;
+            }
+        }
+
+        if ($found) {
+            $doc->addHeadLink(htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), 'canonical');
+        }
     }
 
     /**

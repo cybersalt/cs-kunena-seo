@@ -272,7 +272,7 @@ final class KunenaSeoBuilder
      */
     public function topicUrl(KunenaTopic $topic): string
     {
-        return $this->absolute((string) strtok((string) $topic->getUrl(null, false), '?#'));
+        return $this->absolute($this->pageAddress((string) $topic->getUrl(null, false)));
     }
 
     /**
@@ -287,14 +287,15 @@ final class KunenaSeoBuilder
      */
     public function categoryUrl(KunenaCategory $category, int $limitstart = 0): string
     {
-        $url = $this->absolute((string) strtok((string) $category->getUrl(null, false), '?#'));
+        $url = $this->absolute($this->pageAddress((string) $category->getUrl(null, false)));
 
-        return $limitstart > 0 ? $url . '?start=' . $limitstart : $url;
+        return $limitstart > 0 ? $url . (str_contains($url, '?') ? '&' : '?') . 'start=' . $limitstart : $url;
     }
 
     /**
-     * The forum index address: the Kunena "home" menu item when there is one
-     * (that's the address menus and links use), else the category list.
+     * The forum index address: the Kunena "home" menu item when it opens on the
+     * index (that's the address menus and links use), else the "Index" menu
+     * item, else the category list.
      *
      * @return  string
      *
@@ -302,22 +303,112 @@ final class KunenaSeoBuilder
      */
     public function indexUrl(): string
     {
-        $menu = Factory::getApplication()->getMenu();
-        $home = null;
+        $menu  = Factory::getApplication()->getMenu();
+        $home  = null;
+        $index = null;
 
-        // The site menu only holds published items the visitor may see.
-        foreach ($menu->getItems(['component', 'access'], ['com_kunena', true]) as $item) {
-            if (($item->query['view'] ?? '') === 'home') {
+        // With no 'access' filter given, the site menu adds the visitor's view
+        // levels itself (an explicit 'access' value is compared loosely).
+        foreach ($menu->getItems('component', 'com_kunena') as $item) {
+            $view = $item->query['view'] ?? '';
+
+            if ($view === 'home' && $home === null) {
                 $home = $item;
-                break;
+            } elseif ($index === null && self::isFullIndex($item->query)) {
+                $index = $item;
             }
         }
 
-        $url = $home
-            ? \Joomla\CMS\Router\Route::_('index.php?Itemid=' . (int) $home->id, false)
+        // Kunena's own install opens the home item on Recent Topics; then the
+        // home address is a different page and can't be the index's canonical.
+        if ($home !== null && !$this->homeShowsIndex($home)) {
+            $home = null;
+        }
+
+        $target = $home ?? $index;
+        $url    = $target !== null
+            ? \Joomla\CMS\Router\Route::_('index.php?Itemid=' . (int) $target->id, false)
             : KunenaRoute::_('index.php?option=com_kunena&view=category&layout=list', false);
 
-        return $this->absolute((string) strtok((string) $url, '?#'));
+        return $this->absolute($this->pageAddress((string) $url));
+    }
+
+    /**
+     * Whether Kunena shows the category index at a "home" menu item's address.
+     * Same choice as Kunena's HomeController: the item's "Default Page"
+     * (defaultmenu), or the index when there is none or it can't be used.
+     *
+     * @param   object  $home  A com_kunena menu item with view=home.
+     *
+     * @return  boolean
+     *
+     * @since   1.0.1
+     */
+    private function homeShowsIndex(object $home): bool
+    {
+        $id = (int) ($home->query['defaultmenu'] ?? 0);
+
+        if ($id === 0 || $id === (int) $home->id) {
+            return true;
+        }
+
+        $item = Factory::getApplication()->getMenu()->getItem($id);
+
+        // A missing, non-Kunena or second home item: Kunena falls back to the index.
+        if (!$item || ($item->component ?? '') !== 'com_kunena' || !isset($item->query['view']) || $item->query['view'] === 'home') {
+            return true;
+        }
+
+        return self::isFullIndex($item->query);
+    }
+
+    /**
+     * Whether a menu item's query is Kunena's whole category index (not an
+     * index limited to some sections with "catid").
+     *
+     * @param   array  $query  Menu item query.
+     *
+     * @return  boolean
+     *
+     * @since   1.0.1
+     */
+    public static function isFullIndex(array $query): bool
+    {
+        $catid = $query['catid'] ?? '';
+        $catid = \is_array($catid) ? implode(',', array_filter($catid, 'is_scalar')) : (string) $catid;
+
+        return ($query['view'] ?? '') === 'category' && ($query['layout'] ?? '') === 'list'
+            && trim($catid, '0, ') === '';
+    }
+
+    /**
+     * Whether the site uses search engine friendly addresses. Without them a
+     * page's address is its query string, so it must not be cut off.
+     *
+     * @return  boolean
+     *
+     * @since   1.0.1
+     */
+    public function sefUrls(): bool
+    {
+        return (int) Factory::getApplication()->get('sef', 1) === 1;
+    }
+
+    /**
+     * A page address without its fragment, and without its query string on
+     * sites with search engine friendly addresses.
+     *
+     * @param   string  $url  Address from Kunena's router.
+     *
+     * @return  string
+     *
+     * @since   1.0.1
+     */
+    private function pageAddress(string $url): string
+    {
+        $url = (string) strtok($url, '#');
+
+        return $this->sefUrls() ? (string) strtok($url, '?') : $url;
     }
 
     /**

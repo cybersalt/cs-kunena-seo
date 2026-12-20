@@ -7,7 +7,7 @@ A Joomla system plugin that fixes what [Kunena](https://www.kunena.org/) tells s
 | Kunena does | CS Kunena SEO makes it |
 |---|---|
 | Canonical as a short address (`/forum/area/12-topic`) | The full address (`https://www.example.com/forum/area/12-topic`) |
-| No canonical on area pages or the forum index | The area's own address (`?start=N` after page 1); the forum home address |
+| No canonical on area pages or the forum index | The area's own address (`?start=N` after page 1); the forum home address when it opens on the index, else the Index page |
 | `DiscussionForumPosting` with no post text, the e-mail banner as image, the **last replier** as author, an invalid `InteractionCounter` type, no replies | Post text, the topic starter as author, a real image, `CommentAction` / `ViewAction` counters, approved replies as `comment` |
 | Area description BBCode (`[url=…]`) in the meta, Open Graph and Twitter descriptions, cut mid-tag | Plain text cut at a word |
 | E-mail banner or avatar as the share image; `og:url` = the address as typed | The post's first picture (or your fallback image); `og:url` = the canonical |
